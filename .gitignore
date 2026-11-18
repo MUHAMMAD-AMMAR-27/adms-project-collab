@@ -1,4 +1,4 @@
-# Virtual environment
+# Virtual environment (Machine-specific binaries & absolute paths; collaborators install via requirements.txt)
 .venv/
 venv/
 ENV/
@@ -21,9 +21,7 @@ __pycache__/
 .env
 !.env.example
 
-# Large downloaded assets, raw gazettes, runtime databases & logs
-data/raw/*
-!data/raw/.gitkeep
+# Runtime outputs & database dumps (collaborators generate these during crawls)
 data/output/*
 !data/output/.gitkeep
 data/state/*
@@ -31,11 +29,6 @@ data/state/*
 data/logs/*
 !data/logs/.gitkeep
 data/backup_*
-data/tessdata/
-
-# UCanAccess downloaded jars (managed by tools/setup_ucanaccess.sh)
-lib/ucanaccess/*.jar
-!lib/ucanaccess/.gitkeep
 
 # OS generated files
 .DS_Store

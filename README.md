@@ -50,10 +50,9 @@ sudo mariadb -e "CREATE DATABASE bise_results CHARACTER SET utf8mb4;
   GRANT ALL ON bise_results.* TO 'bise'@'localhost';"
 
 python -m venv .venv
-.venv/bin/pip install requests beautifulsoup4 lxml openpyxl pymysql pdfplumber \
-                      python-dotenv JayDeBeApi JPype1
-./tools/setup_ucanaccess.sh          # MS Access driver (Java) for Linux
-cp .env.example .env                 # then put your MySQL password in .env
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                   # then put your MySQL password in .env
 ```
 
 On **Windows** the Access part uses `pyodbc` + the Microsoft Access Database Engine instead

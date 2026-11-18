@@ -1,0 +1,42 @@
+# Virtual environment
+.venv/
+venv/
+ENV/
+env/
+
+# Python cache & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# IDE & Editor configs
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Environment variables & secrets (Never commit secrets!)
+.env
+!.env.example
+
+# Large downloaded assets, raw gazettes, runtime databases & logs
+data/raw/*
+!data/raw/.gitkeep
+data/output/*
+!data/output/.gitkeep
+data/state/*
+!data/state/.gitkeep
+data/logs/*
+!data/logs/.gitkeep
+data/backup_*
+data/tessdata/
+
+# UCanAccess downloaded jars (managed by tools/setup_ucanaccess.sh)
+lib/ucanaccess/*.jar
+!lib/ucanaccess/.gitkeep
+
+# OS generated files
+.DS_Store
+Thumbs.db

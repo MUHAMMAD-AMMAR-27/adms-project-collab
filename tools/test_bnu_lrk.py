@@ -40,6 +40,10 @@ SAMPLE_BNU_HTML = """
 </html>
 """
 
+SAMPLE_LRK_JSON = """
+[{"ID":0,"RollNo":"214001","Name":"FAIZ MUHAMMAD","FName":"GHULAM NABI","Caste":"TAGAR","Year":"2025-2026","Result":"Pass","Marks":"674","Grade":"B","Remarks":"","District":"Larkana","Institute":"1. GOVT: PILOT HIGHER SECONDARY SCHOOL LARKANA","Class":"SSC-II","CGroup":"Science"}]
+"""
+
 SAMPLE_LRK_HTML = """
 <html>
 <body>
@@ -108,6 +112,21 @@ class TestBNUAndLRKCrawlers(unittest.TestCase):
         mth = next(s for s in res.subjects if s.subject == "MATHEMATICS")
         self.assertEqual(mth.obtained, 90)
         self.assertEqual(mth.total, 100)
+
+    def test_lrk_crawler_parse_json(self):
+        c = LRKCrawler()
+        res = c.parse("214001", SAMPLE_LRK_JSON)
+        self.assertIsNotNone(res)
+        self.assertEqual(res.board, "LRK")
+        self.assertEqual(res.roll_no, "214001")
+        self.assertEqual(res.name, "FAIZ MUHAMMAD")
+        self.assertEqual(res.father_name, "GHULAM NABI")
+        self.assertEqual(res.obtained_marks, 674)
+        self.assertEqual(res.total_marks, 1100)
+        self.assertEqual(res.grade, "B")
+        self.assertEqual(res.status, "PASS")
+        self.assertEqual(res.group, "Science")
+        self.assertIn("PILOT HIGHER SECONDARY SCHOOL", res.institution)
 
     def test_bnu_storage_routing(self):
         store = make_store("KPK")

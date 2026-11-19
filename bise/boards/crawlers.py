@@ -564,17 +564,29 @@ class BNUCrawler(LookupCrawler):
 # ======================================================================= Larkana
 class LRKCrawler(LookupCrawler):
     """BISE Larkana (Sindh): Matric Result Portal.
-    Extracts individual scorecards and full subject marks -> MySQL."""
+    Uses official direct JSON API: https://apis.biselrk.edu.pk/api/Result"""
     code = "LRK"
+    API_URL = "https://apis.biselrk.edu.pk/api/Result"
     URL = "https://biselrk.com/"
     POST_URL = "https://biselrk.com/results"
-    ALT_URLS = [
-        "https://biselrk.com/results.php",
-        "https://online.biselrk.com/",
-        "https://biselrk.com/exam_results",
-    ]
 
     def fetch(self, roll_no):
+        # 1. Primary: Direct official JSON API endpoint (no CAPTCHA required)
+        for grp in ("Science", "General"):
+            try:
+                params = {
+                    "_rollNo": str(roll_no),
+                    "_class": "SSC-II",
+                    "_session": str(YEAR),
+                    "_group": grp,
+                }
+                r = self.http.get(self.API_URL, params=params, timeout=10)
+                if r.status_code == 200 and r.text.strip() not in ("", "[]", "null"):
+                    return r.text
+            except Exception:
+                pass
+
+        # 2. Fallback: Form post on web portal
         data = {"roll_no": str(roll_no), "seat_no": str(roll_no), "class": "10",
                 "year": str(YEAR), "exam": "Annual", "submit": "Search"}
         try:
@@ -586,24 +598,41 @@ class LRKCrawler(LookupCrawler):
                 if code:
                     data["captcha"] = code
                     data["security_code"] = code
+            r = self.http.post(self.POST_URL, data=data, timeout=30)
+            if r.status_code == 200 and len(r.text) >= 300:
+                return r.text
         except Exception:
             pass
 
-        # Try POST to result endpoint
-        r = self.http.post(self.POST_URL, data=data, timeout=30)
-        if r.status_code != 200 or len(r.text) < 300:
-            for alt in self.ALT_URLS:
-                try:
-                    r = self.http.get(alt, params={"rollno": roll_no, "seatno": roll_no, "class": "10", "year": str(YEAR)}, timeout=20)
-                    if r.status_code == 200 and ("table" in r.text or "result" in r.text.lower()):
-                        break
-                except Exception:
-                    continue
-        return r.text
+        return None
 
     def parse(self, roll_no, html):
         if not html or "No Result Found" in html or "Record Not Found" in html:
             return None
+
+        # Handle direct JSON response from apis.biselrk.edu.pk
+        if html.strip().startswith(("[", "{")):
+            try:
+                data = json.loads(html)
+                if isinstance(data, list) and data:
+                    d = data[0]
+                    if d.get("RollNo"):
+                        obt = _int(d.get("Marks"))
+                        return StudentResult(
+                            self.code, YEAR, EXAM, str(roll_no),
+                            name=(d.get("Name") or "").strip(),
+                            father_name=(d.get("FName") or "").strip(),
+                            group=(d.get("CGroup") or "Science").title(),
+                            institution=(d.get("Institute") or "").strip(),
+                            total_marks=1100,
+                            obtained_marks=obt,
+                            grade=(d.get("Grade") or "").strip(),
+                            status=(d.get("Result") or ("PASS" if obt else "FAIL")).upper(),
+                            subjects=[]
+                        )
+            except Exception:
+                pass
+
         s = self.soup(html)
         tables = s.find_all("table")
         if not tables:

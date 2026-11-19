@@ -156,7 +156,8 @@ def run(codes, args):
                 if detail:
                     detail.commit()
                 total += len(batch)
-                print(f"[{code}] saved {total} results -> {REGION_STORAGE[board.region]}")
+                target_desc = f"{REGION_STORAGE[board.region]} ({store.path.name})" if hasattr(store, "path") else REGION_STORAGE[board.region]
+                print(f"[{code}] saved {total} results -> {target_desc}")
         finally:
             store.close()
         print(f"[{code}] done: {total} results")

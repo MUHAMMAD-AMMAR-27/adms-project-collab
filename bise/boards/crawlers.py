@@ -7,6 +7,7 @@ Everything else (looping, delays, resume) lives in LookupCrawler.
 """
 import json
 import re
+import time
 from urllib.parse import urljoin
 
 import requests
@@ -850,7 +851,190 @@ class LHRCrawler(LookupCrawler):
         return base
 
 
+# ======================================================================= Bahawalpur
+class BWPCrawler(LookupCrawler):
+    """BISE Bahawalpur (Punjab): ASP.NET result portal with MSCaptcha and neural OCR.
+    Enforces minimum 5.2s delay from render to prevent bot detection."""
+    code = "BWP"
+    BASE_URL = "https://results.bisebwp.pk/indexSSC_PII.aspx"
+    MIN_WAIT = 5.2
+
+    def __init__(self, out_dir=None, year=YEAR, exam=EXAM, auto_ocr=True, delay=5.2):
+        super().__init__(out_dir=out_dir, year=year, exam=exam, delay=max(delay, self.MIN_WAIT))
+        self.auto_ocr = auto_ocr
+        self.http.headers.update({
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Referer": self.BASE_URL,
+            "Origin": "https://results.bisebwp.pk",
+        })
+
+    def fetch(self, roll_no, max_retries: int = 3):
+        for attempt in range(max_retries):
+            try:
+                resp = self.http.get(self.BASE_URL, timeout=15)
+                if resp.status_code != 200:
+                    continue
+                fetched_at = time.time()
+                soup = self.soup(resp.text)
+                img = soup.find("img", src=lambda x: x and "captchaimage" in str(x).lower())
+                if not img or not img.get("src"):
+                    continue
+                img_url = urljoin(self.BASE_URL, img["src"])
+                c_resp = self.http.get(img_url, timeout=15)
+                code = solve_text_captcha(c_resp.content) if self.auto_ocr else ""
+                if not code or len(code) < 4:
+                    continue
+
+                elapsed = time.time() - fetched_at
+                if elapsed < self.MIN_WAIT:
+                    time.sleep(self.MIN_WAIT - elapsed)
+
+                data = {inp["name"]: inp.get("value", "") for inp in soup.find_all("input") if inp.get("name")}
+                data["ctl00$ContentPlaceHolder1$txtHSSCPIRollNo"] = str(roll_no)
+                data["ctl00$ContentPlaceHolder1$txtCaptcha"] = code
+                data["ctl00$ContentPlaceHolder1$btnHSSCAPI"] = "View Result"
+                data.pop("ctl00$ContentPlaceHolder1$btnHSSCSearchByName", None)
+                data.pop("ctl00$ContentPlaceHolder1$ctl00", None)
+
+                post_resp = self.http.post(self.BASE_URL, data=data, timeout=20)
+                html = post_resp.text
+                if "invalid captcha" in html.lower():
+                    time.sleep(1)
+                    continue
+                return html
+            except Exception:
+                time.sleep(1)
+                continue
+        return None
+
+    def parse(self, roll_no, html):
+        if not html:
+            return None
+        if "No Record Found" in html or "Record Not Found" in html or "Invalid Roll" in html:
+            return None
+
+        soup = self.soup(html)
+        err = soup.find(id="ContentPlaceHolder1_lbErrorMessage")
+        if err and err.text.strip():
+            msg = err.text.strip().lower()
+            if "invalid" in msg or "not found" in msg or "no record" in msg:
+                return None
+
+        info = {}
+        for td in soup.find_all(["td", "th"]):
+            t = td.get_text(strip=True)
+            if ":" in t and len(t) < 35:
+                nxt = td.find_next_sibling(["td", "th"])
+                if nxt:
+                    key = t.replace(":", "").strip().lower()
+                    info[key] = nxt.get_text(strip=True)
+
+        name = info.get("student name", "")
+        fname = info.get("father name", "")
+        inst = info.get("institute", "")
+        res_val = info.get("result", "")
+        stat_val = info.get("status", "")
+
+        tot_marks = 1200
+        obt_marks = int(res_val) if res_val.isdigit() else None
+        status = stat_val.upper() if stat_val else ("PASS" if obt_marks else "UNKNOWN")
+
+        group = "General"
+        grade = ""
+        if status == "PASS" and obt_marks:
+            pct = (obt_marks / tot_marks) * 100
+            if pct >= 80: grade = "A+"
+            elif pct >= 70: grade = "A"
+            elif pct >= 60: grade = "B"
+            elif pct >= 50: grade = "C"
+            elif pct >= 40: grade = "D"
+            elif pct >= 33: grade = "E"
+            else: grade = "F"
+
+        subj_table = None
+        for tbl in soup.find_all("table"):
+            txt = tbl.get_text().lower()
+            if "percentile" in txt and len(tbl.find_all("table")) == 0:
+                subj_table = tbl
+                break
+
+        subjects = []
+        if subj_table:
+            rows = subj_table.find_all("tr")
+            for r in rows[2:]:
+                cols = [td.get_text(strip=True) for td in r.find_all(["td", "th"])]
+                if len(cols) < 5:
+                    continue
+                s1_name = cols[0]
+                s1_th = cols[1]
+                s2_name = cols[2] if len(cols) > 2 else ""
+                s2_th = cols[3] if len(cols) > 3 else ""
+                pr = cols[4] if len(cols) > 4 else ""
+                s_grade = cols[6] if len(cols) > 6 else ""
+                s_tot = cols[7] if len(cols) > 7 else ""
+
+                if s1_name and s2_name:
+                    base_name = re.sub(r"I+$", "", s1_name)
+                    subj_title = base_name if base_name else f"{s1_name}/{s2_name}"
+                elif s1_name:
+                    subj_title = s1_name
+                elif s2_name:
+                    subj_title = s2_name
+                else:
+                    continue
+
+                if any(k in subj_title.upper() for k in ["BIO", "PHY", "CHE", "CSE"]):
+                    group = "Science"
+
+                s_obt = int(s_tot) if s_tot.isdigit() else None
+                if s_obt is None:
+                    parts = [int(p) for p in [s1_th, s2_th, pr] if p.isdigit()]
+                    if parts:
+                        s_obt = sum(parts)
+
+                subjects.append(SubjectMark(
+                    subject=subj_title,
+                    total=None,
+                    obtained=s_obt,
+                    grade=s_grade or None,
+                ))
+
+        if not name and not subjects:
+            return None
+
+        return StudentResult(
+            board=self.code,
+            year=YEAR,
+            exam=EXAM,
+            roll_no=str(roll_no),
+            name=name,
+            father_name=fname,
+            group=group,
+            institution=inst,
+            total_marks=tot_marks,
+            obtained_marks=obt_marks,
+            grade=grade,
+            status=status,
+            subjects=subjects,
+        )
+
+    def enrich(self, base: StudentResult) -> StudentResult:
+        d = self.parse(base.roll_no, self.fetch(base.roll_no))
+        if d is None:
+            return base
+        base.name = d.name or base.name
+        base.father_name = d.father_name or base.father_name
+        base.group = d.group or base.group
+        base.institution = d.institution or base.institution
+        base.obtained_marks = d.obtained_marks if d.obtained_marks is not None else base.obtained_marks
+        base.total_marks = d.total_marks or base.total_marks
+        base.grade = d.grade or base.grade
+        base.status = d.status or base.status
+        base.subjects = d.subjects
+        return base
+
+
 CRAWLERS = {c.code: c for c in [AJKCrawler, QTACrawler, FSDCrawler, DGKCrawler, ATDCrawler,
-                                MKDCrawler, FEDCrawler, BNUCrawler, LRKCrawler, LHRCrawler]}
+                                MKDCrawler, FEDCrawler, BNUCrawler, LRKCrawler, LHRCrawler, BWPCrawler]}
 # gazette boards whose records are completed from a per-roll result page
-DETAIL = {c.code: c for c in [RWPCrawler, SKRCrawler, BNUCrawler, LRKCrawler, LHRCrawler]}
+DETAIL = {c.code: c for c in [RWPCrawler, SKRCrawler, BNUCrawler, LRKCrawler, LHRCrawler, BWPCrawler]}

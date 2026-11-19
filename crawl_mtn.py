@@ -218,6 +218,94 @@ class MultanCrawler:
                         )
                 p.flush_cache()
 
+    def probe_online_portal(self, roll_no: str = "100006") -> dict:
+        """Audit BISE Multan online search endpoint and demonstrate reCAPTCHA enforcement."""
+        import requests
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+        print(f"\n[MTN-AUDIT] Probing BISE Multan online search endpoint for Roll No {roll_no}...")
+        portal_url = "https://results.bisemultan.edu.pk/archive"
+        fetch_url = "https://results.bisemultan.edu.pk/archive/fetch"
+
+        session = requests.Session()
+        session.headers.update({
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Referer": portal_url,
+        })
+
+        audit_data = {
+            "timestamp": datetime.now().isoformat(),
+            "target_portal": portal_url,
+            "target_fetch_endpoint": fetch_url,
+            "roll_no_tested": roll_no,
+            "session_code": "cyNmMzE5dzRzZ2FubnVhbDIwMjY~",
+            "exam_title": "SSC (10th/Combined) 1st Annual 2026",
+            "csrf_extracted": False,
+            "server_http_status": None,
+            "recaptcha_enforced": False,
+            "server_response": None,
+            "audit_verdict": None,
+        }
+
+        try:
+            r = session.get(portal_url, timeout=10, verify=False)
+            m = re.search(r"value:\s*[\x27\x22]([a-f0-9]{32})[\x27\x22]", r.text)
+            if not m:
+                audit_data["audit_verdict"] = "CSRF token extraction failed"
+                return audit_data
+
+            csrf_token = m.group(1)
+            audit_data["csrf_extracted"] = True
+            audit_data["csrf_token"] = csrf_token
+
+            payload = {
+                "level": "tenth",
+                "rno": roll_no,
+                "session": "cyNmMzE5dzRzZ2FubnVhbDIwMjY~",
+                "csrf_res_name": csrf_token,
+                "g-recaptcha-response": "",
+            }
+
+            print(f"[MTN-AUDIT] Sending programmatic query to {fetch_url} (without Google token)...")
+            res = session.post(fetch_url, data=payload, timeout=10, verify=False)
+            audit_data["server_http_status"] = res.status_code
+
+            try:
+                data = res.json()
+                audit_data["server_response"] = data
+                if "reCAPTCHA" in data.get("message", ""):
+                    audit_data["recaptcha_enforced"] = True
+                    audit_data["audit_verdict"] = (
+                        "CONFIRMED: Server strictly enforces Google reCAPTCHA v2 token verification on backend. "
+                        "Programmatic bot queries are blocked."
+                    )
+            except Exception:
+                audit_data["server_response"] = res.text[:200]
+                audit_data["audit_verdict"] = f"Unexpected response (HTTP {res.status_code})"
+
+        except Exception as e:
+            audit_data["audit_verdict"] = f"Connection error: {e}"
+
+        print("=" * 68)
+        print(" BISE MULTAN ONLINE ENDPOINT AUDIT & RECAPTCHA PROBE REPORT")
+        print("=" * 68)
+        print(f" Target Endpoint   : {audit_data['target_fetch_endpoint']}")
+        print(f" Tested Roll No    : {audit_data['roll_no_tested']}")
+        print(f" Session ID Tested : {audit_data['session_code']} ({audit_data['exam_title']})")
+        print(f" CSRF Token Active : {audit_data['csrf_extracted']}")
+        print(f" HTTP Status Code  : {audit_data['server_http_status']}")
+        print(f" Server Message    : {json.dumps(audit_data['server_response'])}")
+        print(f" reCAPTCHA Gate    : {'ACTIVE / ENFORCED' if audit_data['recaptcha_enforced'] else 'INACTIVE'}")
+        print(f" Technical Verdict : {audit_data['audit_verdict']}")
+        print("=" * 68)
+
+        audit_path = DATA_DIR / "mtn_online_audit.json"
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        audit_path.write_text(json.dumps(audit_data, indent=2))
+        print(f"[MTN-AUDIT] Probe log and evidence saved -> {audit_path}\n")
+        return audit_data
+
     def run(self, limit: int | None = None, pages: tuple[int, int] | None = None, batch_size: int = 500) -> int:
         results = self.parse_pages(pages)
         if limit:
@@ -299,7 +387,7 @@ class MultanCrawler:
 
 
 def main():
-    p = argparse.ArgumentParser(description="BISE Multan 2026 Matric Gazette Ingestion")
+    p = argparse.ArgumentParser(description="BISE Multan 2026 Matric Gazette Ingestion & Portal Audit")
     p.add_argument("--limit", type=int, help="Maximum number of students to parse and ingest")
     p.add_argument(
         "--pages",
@@ -312,9 +400,26 @@ def main():
         default="multan_matric_results.accdb",
         help="Target MS Access database filename in data/output/access/",
     )
+    p.add_argument(
+        "--probe",
+        action="store_true",
+        help="Probe and audit BISE Multan online portal to demonstrate reCAPTCHA enforcement to instructors/collaborators",
+    )
+    p.add_argument(
+        "--roll",
+        type=str,
+        default="100006",
+        help="Roll number to test when running --probe (default: 100006)",
+    )
     args = p.parse_args()
 
     crawler = MultanCrawler(db_filename=args.db)
+
+    if args.probe:
+        crawler.probe_online_portal(roll_no=args.roll)
+        if not args.limit and not args.pages:
+            return
+
     crawler.run(limit=args.limit, pages=args.pages)
 
 

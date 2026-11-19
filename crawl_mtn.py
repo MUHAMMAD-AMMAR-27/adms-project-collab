@@ -74,7 +74,7 @@ def calc_grade(marks: int | None, total: int = TOTAL_MARKS) -> str:
 class MultanCrawler:
     BOARD = "MTN"
 
-    def __init__(self, db_filename: str = "punjab_federal_matric_results.accdb", pdf_path: Path | None = None):
+    def __init__(self, db_filename: str = "multan_matric_results.accdb", pdf_path: Path | None = None):
         ACCESS_DIR.mkdir(parents=True, exist_ok=True)
         RAW_DIR.mkdir(parents=True, exist_ok=True)
         self.db_filename = db_filename
@@ -309,7 +309,7 @@ def main():
     p.add_argument(
         "--db",
         type=str,
-        default="punjab_federal_matric_results.accdb",
+        default="multan_matric_results.accdb",
         help="Target MS Access database filename in data/output/access/",
     )
     args = p.parse_args()

@@ -12,12 +12,18 @@ REGION_STORAGE = {
     "AJK": "excel", "Balochistan": "excel",
 }
 
+BOARD_ACCESS_DB = {
+    "MTN": "multan_matric_results.accdb",
+    "BWP": "bahawalpur_matric_results.accdb",
+}
 
-def make_store(region: str):
+
+def make_store(region: str, board_code: str | None = None):
     kind = REGION_STORAGE[region]
     if kind == "access":
         from bise.storage.access_store import AccessStore
-        return AccessStore(OUT / "access")
+        filename = BOARD_ACCESS_DB.get(board_code, "punjab_federal_matric_results.accdb") if board_code else "punjab_federal_matric_results.accdb"
+        return AccessStore(OUT / "access", filename=filename)
     if kind == "txt":
         from bise.storage.txt_store import TxtStore
         return TxtStore(OUT / "txt")

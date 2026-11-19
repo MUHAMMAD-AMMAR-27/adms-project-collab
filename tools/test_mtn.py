@@ -96,6 +96,13 @@ class TestMultan(unittest.TestCase):
         self.assertEqual(r40.name, "HAFIZA NABEELA KANWAL")
         self.assertIn("ENG-B", r40.status)
 
+    def test_router_mtn_target(self):
+        """Verify regional router routes MTN to multan_matric_results.accdb."""
+        from bise.storage.router import make_store
+        store = make_store("Punjab", "MTN")
+        self.assertEqual(store.path.name, "multan_matric_results.accdb")
+        store.close()
+
     def test_access_storage_mtn(self):
         """Verify saving and querying MTN records in MS Access."""
         test_dir = ROOT / "data" / "output" / "access"

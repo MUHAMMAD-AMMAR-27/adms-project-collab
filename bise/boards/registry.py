@@ -47,7 +47,7 @@ BOARDS = {b.code: b for b in [
     Board("MTN", "BISE Multan", "Punjab", "gazette",
           {"gazette": "https://drive.google.com/uc?export=download&id=1uUTvRkv53w4-Rbq2T0_PGQvgYJHsCoD9"},
           ranges=((100001, 600200),),
-          note="gazette PDF (1,119 pages, names + marks) -> MS Access"),
+          note="gazette PDF (1,119 pages, names + marks) -> MS Access (multan_matric_results.accdb)"),
     Board("SGD", "BISE Sargodha", "Punjab", "unavailable", note="needs each student's B-Form number"),
     Board("SWL", "BISE Sahiwal", "Punjab", "unavailable", note="result page has a CAPTCHA"),
     # ---------------- Federal (MS Access) ----------------

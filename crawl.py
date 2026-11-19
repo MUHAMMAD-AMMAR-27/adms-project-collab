@@ -134,7 +134,7 @@ def run(codes, args):
             print(f"[{code}] skipped: {board.note}")
             continue
         from bise.boards.crawlers import DETAIL
-        store = make_store(board.region)
+        store = make_store(board.region, board.code)
         detail = None
         if board.method == "gazette":
             results = gazette_results(board, args.pages)

@@ -37,7 +37,10 @@ def gazette_results(board, pages: tuple[int, int] | None):
         urls = board.urls["gazette"]
         for url in [urls] if isinstance(urls, str) else urls:
             try:
-                pdf = http.download(url, raw_dir / url.rsplit("/", 1)[-1])
+                fname = url.rsplit("/", 1)[-1].split("?")[0]
+                if not fname.lower().endswith(".pdf"):
+                    fname = f"{board.code}_SSC_Annual_2026_Gazette.pdf"
+                pdf = http.download(url, raw_dir / fname)
                 if pdf not in local_pdfs:
                     local_pdfs.append(pdf)
             except Exception as e:

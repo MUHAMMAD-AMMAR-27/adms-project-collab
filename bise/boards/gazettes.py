@@ -316,7 +316,105 @@ def parse_lrk(pdf_path: Path) -> Iterator[StudentResult]:
             page.flush_cache()
 
 
+# ---------------------------------------------------------------- Multan
+# Two columns per page (left: 0..318, right: 318..width).
+# Header is at top < 65.
+# Student lines start with a 6-digit roll number:
+#   "100006MUHAMMAD SULAIMAN 843" -> PASS 843 marks
+#   "100001MARIA HASSAN PHY-A CH-A CH-B TILL SA-2028" -> Compartment / Failure subjects
+#   "100084ALIA BATOOL ABSENT" -> ABSENT
+# Multi-line failure lists continue on subsequent lines until the next roll number.
+MTN_START = re.compile(r"^(\d{6})\s*(.*)$")
+MTN_SUBJ_PAT = r"(?<!\w)(UR-[AB]|ENG-[AB]|ISL|HQURAN-[AB]|PS|MATHS-[AB]|G\.MATHS-[AB]|PHY-[AB]|PHY-PR|CH-[AB]|CH-PR|BIO-[AB]|BIO-PR|CSC-[AB]|CSC-PR|CIV-[AB]|ECO-[AB]|EDU-[AB]|ARB-[AB]|PER-[AB]|PST)(?!\w)"
+MTN_SUBJ_SPLIT = re.compile(r"([A-Za-z])(" + r"UR-[AB]|ENG-[AB]|ISL|HQURAN-[AB]|PS|MATHS-[AB]|PHY-[AB]|PHY-PR|CH-[AB]|CH-PR|BIO-[AB]|BIO-PR|CSC-[AB]|CIV-[AB]" + r")")
+
+
+def _mtn_grade(marks: int | None, total: int = 1200) -> str:
+    if not marks or not total:
+        return ""
+    pct = (marks / total) * 100
+    if pct >= 80:
+        return "A+"
+    if pct >= 70:
+        return "A"
+    if pct >= 60:
+        return "B"
+    if pct >= 50:
+        return "C"
+    if pct >= 40:
+        return "D"
+    if pct >= 33:
+        return "E"
+    return "F"
+
+
+def parse_mtn(pdf_path: Path) -> Iterator[StudentResult]:
+    with pdfplumber.open(pdf_path) as pdf:
+        pages = pdf.pages if PAGE_RANGE is None else pdf.pages[PAGE_RANGE[0]:PAGE_RANGE[1] + 1]
+        for p in pages:
+            text_preview = p.extract_text() or ""
+            if "Multan" not in text_preview and "Result Gazette" not in text_preview and not any(re.search(r"\b1\d{5}\b", ln) for ln in text_preview.splitlines()[:5]):
+                p.flush_cache()
+                continue
+            w, h = p.width, p.height
+            cols = [
+                (0, 65, 318, h),
+                (318, 65, w, h)
+            ]
+            for box in cols:
+                crop = p.crop(box)
+                col_txt = crop.extract_text(x_tolerance=1.5) or ""
+                merged = []
+                for line in col_txt.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    m = MTN_START.match(line)
+                    if m:
+                        merged.append(line)
+                    elif merged:
+                        merged[-1] += " " + line
+                for item in merged:
+                    m = MTN_START.match(item)
+                    if not m:
+                        continue
+                    roll = m.group(1)
+                    rest = m.group(2).strip()
+                    m_pass = re.search(r"^(.*?)\s+(\d{3,4})$", rest)
+                    if m_pass:
+                        name = m_pass.group(1).strip()
+                        marks = int(m_pass.group(2))
+                        yield StudentResult("MTN", YEAR, EXAM, roll, name=name,
+                                            total_marks=1200, obtained_marks=marks,
+                                            grade=_mtn_grade(marks), status="PASS")
+                        continue
+                    m_abs = re.search(r"^(.*?)\s+ABSENT$", rest)
+                    if m_abs:
+                        name = m_abs.group(1).strip()
+                        yield StudentResult("MTN", YEAR, EXAM, roll, name=name,
+                                            total_marks=1200, status="ABSENT")
+                        continue
+                    rest_split = MTN_SUBJ_SPLIT.sub(r"\1 \2", rest)
+                    m_fail = re.search(r"^(.*?)\s+(" + MTN_SUBJ_PAT + r".*)$", rest_split)
+                    if m_fail:
+                        name = m_fail.group(1).strip()
+                        status = m_fail.group(2).strip()
+                        yield StudentResult("MTN", YEAR, EXAM, roll, name=name,
+                                            total_marks=1200, status=status)
+                        continue
+                    m_other = re.search(r"^(.*?)\s+(RCD\b.*|RWH\b.*|CANCELLED\b.*|DISQUALIFIED\b.*|FAIL\b.*)$", rest_split)
+                    if m_other:
+                        name = m_other.group(1).strip()
+                        status = m_other.group(2).strip()
+                        yield StudentResult("MTN", YEAR, EXAM, roll, name=name,
+                                            total_marks=1200, status=status)
+                        continue
+                    yield StudentResult("MTN", YEAR, EXAM, roll, name=rest,
+                                        total_marks=1200, status="UNKNOWN")
+            p.flush_cache()
+
+
 PARSERS = {
     "RWP": parse_rwp, "HYD": parse_hyd, "GRW": parse_grw, "SKR": parse_skr,
-    "LHR": parse_lhr, "BNU": parse_bnu, "LRK": parse_lrk
+    "LHR": parse_lhr, "BNU": parse_bnu, "LRK": parse_lrk, "MTN": parse_mtn
 }

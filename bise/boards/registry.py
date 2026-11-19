@@ -44,7 +44,10 @@ BOARDS = {b.code: b for b in [
           {"lookup": "https://results.bisebwp.pk/indexSSC_PII.aspx"},
           ranges=((500001, 999508),),
           note="per-roll result card via neural OCR (MSCaptcha solved locally)"),
-    Board("MTN", "BISE Multan", "Punjab", "unavailable", note="reCAPTCHA; no 2026 gazette yet"),
+    Board("MTN", "BISE Multan", "Punjab", "gazette",
+          {"gazette": "https://drive.google.com/uc?export=download&id=1uUTvRkv53w4-Rbq2T0_PGQvgYJHsCoD9"},
+          ranges=((100001, 600200),),
+          note="gazette PDF (1,119 pages, names + marks) -> MS Access"),
     Board("SGD", "BISE Sargodha", "Punjab", "unavailable", note="needs each student's B-Form number"),
     Board("SWL", "BISE Sahiwal", "Punjab", "unavailable", note="result page has a CAPTCHA"),
     # ---------------- Federal (MS Access) ----------------

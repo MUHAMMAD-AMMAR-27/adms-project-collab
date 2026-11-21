@@ -7,13 +7,13 @@ Parses the official BISE Multan SSC 1st Annual 2026 Examination Result Gazette P
 Features:
 - Extracts Roll Number, Candidate Name, Marks Obtained, Letter Grade, and Exam Status.
 - Handles multi-line failure subject lists and compartment remarks.
-- Saves records directly to MS Access (.accdb) database per Punjab regional specification.
+- Saves records to data/output/csv/multan.csv (one row per student).
 - Tracks metrics and generates summary reports in data/output/mtn_summary.json and .txt.
 
 Usage:
     python crawl_mtn.py --limit 50
     python crawl_mtn.py --pages 0-5
-    python crawl_mtn.py --db multan_matric_results.accdb
+    python crawl_mtn.py --csv multan.csv
 """
 from __future__ import annotations
 
@@ -29,11 +29,11 @@ from typing import Iterator
 
 from bise.http import PoliteSession
 from bise.models import StudentResult
-from bise.storage.access_store import AccessStore
+from bise.storage.csv_store import CsvStore
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data" / "output"
-ACCESS_DIR = DATA_DIR / "access"
+CSV_DIR = DATA_DIR / "csv"
 RAW_DIR = BASE_DIR / "data" / "raw" / "MTN"
 
 GAZETTE_URL = "https://drive.google.com/uc?export=download&id=1uUTvRkv53w4-Rbq2T0_PGQvgYJHsCoD9"
@@ -74,11 +74,11 @@ def calc_grade(marks: int | None, total: int = TOTAL_MARKS) -> str:
 class MultanCrawler:
     BOARD = "MTN"
 
-    def __init__(self, db_filename: str = "multan_matric_results.accdb", pdf_path: Path | None = None):
-        ACCESS_DIR.mkdir(parents=True, exist_ok=True)
+    def __init__(self, csv_filename: str = "multan.csv", pdf_path: Path | None = None):
+        CSV_DIR.mkdir(parents=True, exist_ok=True)
         RAW_DIR.mkdir(parents=True, exist_ok=True)
-        self.db_filename = db_filename
-        self.store = AccessStore(ACCESS_DIR, filename=db_filename)
+        self.csv_filename = csv_filename
+        self.store = CsvStore(CSV_DIR, filename=csv_filename)
         self.pdf_path = pdf_path or (RAW_DIR / GAZETTE_FILENAME)
         self.summary_json = DATA_DIR / "mtn_summary.json"
         self.summary_txt = DATA_DIR / "mtn_summary.txt"
@@ -239,7 +239,7 @@ class MultanCrawler:
             "target_portal": portal_url,
             "target_fetch_endpoint": fetch_url,
             "roll_no_tested": roll_no,
-            "session_code": "cyNmMzE5dzRzZ2FubnVhbDIwMjY~",
+            "session_code": "cyNmMzIxdzRzZ2FubnVhbDIwMjY~",
             "exam_title": "SSC (10th/Combined) 1st Annual 2026",
             "csrf_extracted": False,
             "server_http_status": None,
@@ -262,7 +262,7 @@ class MultanCrawler:
             payload = {
                 "level": "tenth",
                 "rno": roll_no,
-                "session": "cyNmMzE5dzRzZ2FubnVhbDIwMjY~",
+                "session": "cyNmMzIxdzRzZ2FubnVhbDIwMjY~",
                 "csrf_res_name": csrf_token,
                 "g-recaptcha-response": "",
             }
@@ -334,7 +334,7 @@ class MultanCrawler:
                 elapsed = time.time() - start_time
                 rate = total_saved / elapsed if elapsed > 0 else 0
                 print(
-                    f"[MTN] saved {total_saved} results -> {self.db_filename} "
+                    f"[MTN] saved {total_saved} results -> {self.csv_filename} "
                     f"({rate:.1f} rec/s)",
                     flush=True,
                 )
@@ -355,7 +355,7 @@ class MultanCrawler:
             "total_processed": total,
             "elapsed_seconds": round(elapsed, 2),
             "processing_speed_rps": round(total / elapsed, 1) if elapsed > 0 else 0,
-            "storage_path": str(ACCESS_DIR / self.db_filename),
+            "storage_path": str(CSV_DIR / self.csv_filename),
             "status_distribution": status_counts,
             "grade_distribution": grade_counts,
         }
@@ -369,7 +369,7 @@ class MultanCrawler:
             f"Total Processed     : {total:,} records",
             f"Elapsed Time        : {summary['elapsed_seconds']} s",
             f"Processing Speed    : {summary['processing_speed_rps']} records/sec",
-            f"MS Access Target    : {summary['storage_path']}",
+            f"CSV Target          : {summary['storage_path']}",
             "-" * 60,
             "EXAM STATUS BREAKDOWN:",
         ]
@@ -395,10 +395,11 @@ def main():
         help="Zero-indexed page range (e.g. 0-5)",
     )
     p.add_argument(
-        "--db",
+        "--csv", "--db",
+        dest="csv",
         type=str,
-        default="multan_matric_results.accdb",
-        help="Target MS Access database filename in data/output/access/",
+        default="multan.csv",
+        help="Target CSV filename in data/output/csv/ (default: multan.csv)",
     )
     p.add_argument(
         "--probe",
@@ -413,7 +414,7 @@ def main():
     )
     args = p.parse_args()
 
-    crawler = MultanCrawler(db_filename=args.db)
+    crawler = MultanCrawler(csv_filename=args.csv)
 
     if args.probe:
         crawler.probe_online_portal(roll_no=args.roll)

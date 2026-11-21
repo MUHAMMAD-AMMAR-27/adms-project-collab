@@ -6,6 +6,7 @@ boards and store them in a different database/file format per region:
 | Region | Storage | Where the output goes |
 |---|---|---|
 | Punjab + Federal | MS Access (`.accdb`) | `data/output/access/punjab_federal_matric_results.accdb` |
+| Multan (MTN) | CSV (`.csv`) | `data/output/csv/multan.csv` |
 | KPK | Plain text (tab-separated `.txt`) | `data/output/txt/<BOARD>_matric_results.txt` |
 | Sindh | MySQL / MariaDB | database `bise_results`, tables `results` + `subject_marks` |
 | AJK + Balochistan | Excel (`.xlsx`) | `data/output/excel/<BOARD>_matric_results.xlsx` |
@@ -33,6 +34,30 @@ four storage back-ends (`bise/storage/`) don't care which board the data came fr
 * Stops a range after 200 empty roll numbers in a row.
 * Saves progress to `data/state/<BOARD>.json` – re-running continues where it stopped.
 * Date of birth is shown by some boards but is **not stored**.
+
+### Multan (MTN) detail lookups
+The gazette gives names, marks and status without a CAPTCHA. Subject-wise marks come
+from the online result card, which requires solving reCAPTCHA v2 locally; Google
+rate-limits repeated audio solves per IP. To avoid being blocked:
+
+* solves are paced ~20 s apart with jitter, and a run stops after 50 solves
+  (`MTN_SOLVE_INTERVAL` / `MTN_SOLVES_PER_RUN` can override these — slower is safer)
+* if Google replies "take a break or change your ip", wait at least 30–60 minutes
+  (overnight is safest) before retrying; every retry while blocked extends the ban
+* progress is checkpointed, so short sessions with breaks are cheap
+* there is no public MTN results API; the gazette is the only bulk source
+
+### Sargodha (SGD)
+The online portal asks for each student's B-Form number, but the board publishes a
+**public 2026 SSC gazette PDF** — the same data with no CAPTCHA or personal ID. It is a
+3-column `ROLL NO / NAME / RESULT` table; the parser splits the columns, strips the
+watermark, and keeps institution headers plus compartment/failure statuses. Full run:
+
+```bash
+.venv/bin/python crawl.py run SGD        # ~101k students -> data/output/csv/sargodha.csv
+.venv/bin/python crawl.py run SGD --pages 198-200   # quick test
+.venv/bin/python tools/test_sgd.py       # parser tests
+```
 
 ### Boards that are not crawled, and why
 CAPTCHAs, Cloudflare Turnstile and "enter the student's B-Form number" checks exist to
@@ -68,6 +93,7 @@ of Java (create an empty `.accdb` in Access first).
 .venv/bin/python crawl.py run QTA --from 800001 --to 800500
 .venv/bin/python crawl.py run BNU --limit 50           # KPK hybrid: gazette rolls -> e-DMC subject marks -> TXT
 .venv/bin/python crawl.py run LRK --limit 50           # Sindh: gazette OCR -> MySQL
+.venv/bin/python crawl.py run MTN --limit 50           # Multan: gazette + reCAPTCHA detail -> CSV
 .venv/bin/python crawl.py run LHR --limit 50           # Punjab hybrid: gazette rolls -> detail card -> MS Access
 .venv/bin/python crawl_lhr_detail.py --limit 50        # Lahore standalone detail crawler with OCR -> MS Access
 .venv/bin/python crawl_lhr_detail.py --roll 100001     # Single student scorecard lookup
@@ -85,6 +111,6 @@ bise/boards/registry.py  every board: region, method, URLs, roll ranges, notes
 bise/boards/gazettes.py  PDF gazette parsers (RWP, GRW, HYD, SKR, LHR, BNU, LRK)
 bise/boards/lookup.py    base class for roll-number crawlers (loop, resume)
 bise/boards/crawlers.py  one class per lookup board
-bise/storage/            access_store, txt_store, mysql_store, excel_store, router
+bise/storage/            access_store, csv_store, txt_store, mysql_store, excel_store, router
 tools/setup_ucanaccess.sh
 ```

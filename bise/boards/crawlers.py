@@ -6,6 +6,8 @@ Each class only answers two questions:
 Everything else (looping, delays, resume) lives in LookupCrawler.
 """
 import json
+import os
+import random
 import re
 import time
 from urllib.parse import urljoin
@@ -13,6 +15,7 @@ from urllib.parse import urljoin
 import requests
 
 from bise.boards.lookup import LookupCrawler
+from bise.captcha import CaptchaChallenge, CaptchaError, build_solver, solve_timeout
 from bise.models import StudentResult, SubjectMark
 from bise.ocr import solve_text_captcha
 
@@ -20,7 +23,11 @@ YEAR, EXAM = 2026, "SSC Annual"
 
 
 def _int(v) -> int | None:
-    v = (v or "").strip()
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    v = str(v).strip()
     return int(v) if v.isdigit() else None
 
 
@@ -564,7 +571,13 @@ class BNUCrawler(LookupCrawler):
 # ======================================================================= Larkana
 class LRKCrawler(LookupCrawler):
     """BISE Larkana (Sindh): Matric Result Portal.
-    Uses official direct JSON API: https://apis.biselrk.edu.pk/api/Result"""
+    Uses official direct JSON API: https://apis.biselrk.edu.pk/api/Result
+
+    NOTE: Larkana publishes only a summary (name, father, institute, total
+    marks, grade, result) - neither the API, the portal page nor the scanned
+    gazette contains per-subject marks, so ``subjects`` is always empty for
+    this board. Do not invent subject rows here.
+    """
     code = "LRK"
     API_URL = "https://apis.biselrk.edu.pk/api/Result"
     URL = "https://biselrk.com/"
@@ -581,8 +594,11 @@ class LRKCrawler(LookupCrawler):
                     "_group": grp,
                 }
                 r = self.http.get(self.API_URL, params=params, timeout=10)
-                if r.status_code == 200 and r.text.strip() not in ("", "[]", "null"):
-                    return r.text
+                text = r.text.strip()
+                # The API sometimes returns the *string* '"[]"' for missing
+                # rolls - treat it like an empty list, not a valid record.
+                if r.status_code == 200 and text not in ("", "[]", '"[]"', "null"):
+                    return text
             except Exception:
                 pass
 
@@ -591,6 +607,8 @@ class LRKCrawler(LookupCrawler):
                 "year": str(YEAR), "exam": "Annual", "submit": "Search"}
         try:
             page = self.soup(self.http.get(self.URL, timeout=15).text)
+            if not page.find("form"):
+                return None       # portal is now an info page, not a search form
             c_img = page.find("img", src=re.compile(r"captcha|code|sec", re.I))
             if c_img and c_img.get("src"):
                 c_url = urljoin(self.URL, c_img["src"])
@@ -607,7 +625,9 @@ class LRKCrawler(LookupCrawler):
         return None
 
     def parse(self, roll_no, html):
-        if not html or "No Result Found" in html or "Record Not Found" in html:
+        if not html or html.strip() in ("[]", '"[]"', "null"):
+            return None
+        if "No Result Found" in html or "Record Not Found" in html:
             return None
 
         # Handle direct JSON response from apis.biselrk.edu.pk
@@ -1063,7 +1083,192 @@ class BWPCrawler(LookupCrawler):
         return base
 
 
+# ======================================================================= Multan
+class MTNDetailCrawler(LookupCrawler):
+    """BISE Multan archive: reCAPTCHA v2-protected JSON result card.
+
+    The gazette only carries totals (and failed subject *codes*), so this
+    crawler fetches the real card for each roll and returns every subject with
+    theory/practical marks. CAPTCHA tokens come from the local PyPasser solver;
+    CSRF is read from the archive
+    page and refreshed from each JSON response, exactly as the site's own JS
+    does.
+    """
+
+    code = "MTN"
+    delay = 1.0
+    # Google rate-limits repeated audio challenges per IP. Slow, jittered pacing
+    # plus a per-run quota keeps us well below that limit; the checkpoint makes
+    # breaking the work into short sessions cheap.
+    SOLVE_INTERVAL = float(os.environ.get("MTN_SOLVE_INTERVAL", "20"))
+    SOLVES_PER_RUN = int(os.environ.get("MTN_SOLVES_PER_RUN", "50"))
+    PORTAL = "https://results.bisemultan.edu.pk/archive"
+    FETCH = "https://results.bisemultan.edu.pk/archive/fetch"
+    SITEKEY = "6LfN_xAUAAAAAPIbQodAlF-V9MvddQikeK0LbF7S"
+    LEVEL = "tenth"
+    SESSION = "cyNmMzIxdzRzZ2FubnVhbDIwMjY~"  # fallback: SSC 1st Annual 2026
+    SOLVE_TIMEOUT = 60          # PyPasser can wait forever on a bad challenge
+    MAX_SOLVE_RESETS = 3        # give up after this many stuck browsers
+
+    def __init__(self, solver=None):
+        super().__init__()
+        self.solver = solver or build_solver()
+        self._csrf: str | None = None
+        self._session = self.SESSION
+        self._pending_roll = ""
+        self._solver_resets = 0
+        self._last_solve = 0.0
+        self._solves = 0
+        self.http.headers.update({
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Referer": self.PORTAL,
+            "X-Requested-With": "XMLHttpRequest",
+        })
+
+    def _refresh_csrf(self) -> None:
+        html = self.http.get(self.PORTAL, timeout=20).text
+        m = re.search(
+            r"name:\s*['\"]csrf_res_name['\"]\s*,\s*value:\s*['\"]([a-f0-9]{32})['\"]",
+            html,
+        )
+        if not m:
+            raise RuntimeError("MTN: could not extract CSRF token from archive page")
+        self._csrf = m.group(1)
+
+        # The portal rotates session codes occasionally; read the live one from
+        # the SESSIONS map the server renders into the archive page.
+        self._session = self.SESSION
+        sessions = re.search(r"var\s+SESSIONS\s*=\s*(\{.*?\});", html, re.S)
+        if sessions:
+            try:
+                tenth = json.loads(sessions.group(1)).get("tenth", {})
+                self._session = next(
+                    (value for value, label in tenth.items()
+                     if "1st Annual 2026" in label),
+                    self.SESSION,
+                )
+            except (ValueError, AttributeError):
+                pass
+
+    def _prepare_page(self, page) -> None:
+        """Used by browser-driving providers (PyPasser) before solving."""
+        page.locator(f'.level-card[data-level="{self.LEVEL}"]').click()
+        page.locator("#rno").fill(self._pending_roll)
+        page.locator("#session").select_option(self._session)
+        page.wait_for_timeout(300)
+
+    def fetch(self, roll_no):
+        self._pending_roll = str(roll_no)
+        if self._csrf is None:
+            self._refresh_csrf()
+        challenge = CaptchaChallenge(
+            sitekey=self.SITEKEY, url=self.PORTAL, prepare=self._prepare_page
+        )
+        if self._solves >= self.SOLVES_PER_RUN:
+            raise CaptchaError(
+                f"solve quota reached ({self.SOLVES_PER_RUN} this run) - take a break "
+                f"before starting another batch"
+            )
+        wait = self.SOLVE_INTERVAL + random.uniform(-3, 6) - (time.monotonic() - self._last_solve)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_solve = time.monotonic()
+        self._solves += 1
+        for attempt in range(2):
+            try:
+                with solve_timeout(self.SOLVE_TIMEOUT, self.solver.name):
+                    token = self.solver.solve(challenge)
+                break
+            except CaptchaError as exc:
+                message = str(exc).lower()
+                # A Google IP ban is not a stuck browser. Rebuilding the solver
+                # here would only fire more blocked challenges and extend the ban.
+                if any(text in message for text in
+                       ("blocked this ip", "take a break", "too many tries")):
+                    raise
+                if attempt or self._solver_resets >= self.MAX_SOLVE_RESETS:
+                    raise
+                self._solver_resets += 1
+                print(f"[MTN] solver failed ({exc}); restarting browser "
+                      f"({self._solver_resets}/{self.MAX_SOLVE_RESETS})", flush=True)
+                try:
+                    self.solver.close()      # may still be usable after the interrupt
+                except Exception:
+                    pass
+                self.solver = build_solver()
+        payload = {
+            "level": self.LEVEL,
+            "rno": str(roll_no),
+            "session": self._session,
+            "csrf_res_name": self._csrf,
+            "g-recaptcha-response": token,
+        }
+        response = self.http.post(self.FETCH, data=payload, timeout=30)
+        data = response.json()
+        if data.get("csrfToken"):
+            self._csrf = data["csrfToken"]
+        if not data.get("status"):
+            message = str(data.get("message", ""))
+            if "captcha" in message.lower():
+                self._csrf = None       # force a fresh token for the next attempt
+                raise RuntimeError(f"MTN: CAPTCHA token rejected: {message}")
+            return json.dumps({"status": False, "message": message})
+        return json.dumps(data.get("data") or {})
+
+    def parse(self, roll_no, body):
+        d = json.loads(body) if isinstance(body, (str, bytes)) else body
+        if not isinstance(d, dict) or not d.get("META"):
+            return None
+        meta = d.get("META") or {}
+        if meta.get("VIEW_TYPE") in (0, 1):        # message-only response
+            return None
+        subjects = []
+        for raw in d.get("SUBJECTS") or []:
+            parts = [_int(raw.get(k)) for k in
+                     ("PART1_TH", "PART1_PR", "PART2_TH", "PART2_PR")]
+            obtained = _int(raw.get("TOTAL"))
+            if obtained is None and any(p is not None for p in parts):
+                obtained = sum(p or 0 for p in parts)
+            subjects.append(SubjectMark(
+                subject=str(raw.get("TITLE") or "").strip(),
+                total=_int(raw.get("MAX_MARKS")),
+                obtained=obtained,
+                grade=str(raw.get("GRADE") or raw.get("STATUS") or "").strip() or None,
+            ))
+        notification = str(d.get("NOTIFICATION") or "").strip()
+        status = "PASS" if "pass" in notification.lower() else notification[:40]
+        return StudentResult(
+            "MTN", YEAR, EXAM, str(roll_no),
+            name=str(d.get("NAME") or "").strip(),
+            father_name=str(d.get("FATHER") or "").strip(),
+            institution=str(d.get("INSTITUTE_DISTRICT") or "").strip(),
+            total_marks=sum(s.total or 0 for s in subjects) or None,
+            obtained_marks=sum(s.obtained or 0 for s in subjects) or None,
+            grade="",
+            status=status,
+            subjects=subjects,
+        )
+
+    def enrich(self, base: StudentResult) -> StudentResult:
+        d = self.parse(base.roll_no, self._fetch_retry(base.roll_no))
+        if d is None:
+            return base
+        for field in ("name", "father_name", "institution", "obtained_marks", "status"):
+            value = getattr(d, field)
+            if value not in (None, ""):
+                setattr(base, field, value)
+        base.subjects = d.subjects
+        return base
+
+    def close(self) -> None:
+        self.solver.close()
+
+
 CRAWLERS = {c.code: c for c in [AJKCrawler, QTACrawler, FSDCrawler, DGKCrawler, ATDCrawler,
                                 MKDCrawler, FEDCrawler, BNUCrawler, LRKCrawler, LHRCrawler, BWPCrawler]}
 # gazette boards whose records are completed from a per-roll result page
-DETAIL = {c.code: c for c in [RWPCrawler, SKRCrawler, BNUCrawler, LRKCrawler, LHRCrawler, BWPCrawler]}
+DETAIL = {c.code: c for c in [RWPCrawler, SKRCrawler, BNUCrawler, LRKCrawler,
+                              LHRCrawler, BWPCrawler, MTNDetailCrawler]}

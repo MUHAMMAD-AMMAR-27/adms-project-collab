@@ -15,8 +15,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from bise import max_marks
+from bise.captcha import CaptchaError
 from bise.boards.registry import ACTIVE, BOARDS
-from bise.storage.router import REGION_STORAGE, make_store
+from bise.storage.router import BOARD_STORAGE, REGION_STORAGE, make_store
 
 ROOT = Path(__file__).resolve().parent
 RAW = ROOT / "data" / "raw"
@@ -47,9 +48,31 @@ def gazette_results(board, pages: tuple[int, int] | None):
                 print(f"[{board.code}] warning: could not download {url}: {e}")
     if not local_pdfs:
         raise SystemExit(f"[{board.code}] No gazette PDF found in {raw_dir} or online.")
+
+    # Scanned gazettes (e.g. LRK) are OCR'd page by page and can take 45+ min
+    # to parse. Cache the result so resuming a run is instant.
+    from dataclasses import asdict
+    import json
+    from bise.models import StudentResult, SubjectMark
+    cache = ROOT / "data" / "state" / f"{board.code}_gazette.json"
+    if pages is None and cache.exists():
+        rows = json.loads(cache.read_text())
+        print(f"[{board.code}] loaded {len(rows)} gazette rows from cache", flush=True)
+        for d in rows:
+            d["subjects"] = [SubjectMark(**s) for s in d.get("subjects") or []]
+            yield StudentResult(**d)
+        return
+
+    collected = []
     for pdf in local_pdfs:
-        print(f"[{board.code}] parsing {pdf.name}")
-        yield from gazettes.PARSERS[board.code](pdf)
+        print(f"[{board.code}] parsing {pdf.name}", flush=True)
+        for row in gazettes.PARSERS[board.code](pdf):
+            collected.append(asdict(row))
+            yield row
+    if pages is None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(collected))
+        print(f"[{board.code}] cached {len(collected)} gazette rows -> {cache.name}", flush=True)
 
 
 class DetailPass:
@@ -156,8 +179,12 @@ def run(codes, args):
                 if detail:
                     detail.commit()
                 total += len(batch)
-                target_desc = f"{REGION_STORAGE[board.region]} ({store.path.name})" if hasattr(store, "path") else REGION_STORAGE[board.region]
+                kind = BOARD_STORAGE.get(board.code, REGION_STORAGE[board.region])
+                target_desc = f"{kind} ({store.path.name})" if hasattr(store, "path") else kind
                 print(f"[{code}] saved {total} results -> {target_desc}")
+        except CaptchaError as exc:
+            print(f"[{code}] stopped: CAPTCHA provider unavailable: {exc}")
+            print(f"[{code}] {total} results saved this run; re-run later to resume from the checkpoint")
         finally:
             store.close()
         print(f"[{code}] done: {total} results")
@@ -192,8 +219,9 @@ def main():
     if args.cmd == "list":
         for b in BOARDS.values():
             extra = f"   ({b.note})" if b.note else ""
+            kind = BOARD_STORAGE.get(b.code, REGION_STORAGE[b.region])
             print(f"{b.code:4} {b.name:26} {b.region:12} {b.method:12} -> "
-                  f"{REGION_STORAGE[b.region]:6}{extra}")
+                  f"{kind:6}{extra}")
         return
     codes = [b.code for b in ACTIVE] if args.all else [c.upper() for c in args.boards]
     bad = [c for c in codes if c not in BOARDS]

@@ -414,7 +414,131 @@ def parse_mtn(pdf_path: Path) -> Iterator[StudentResult]:
             p.flush_cache()
 
 
+# ---------------------------------------------------------------- Sargodha
+# Public SSC 1st Annual 2026 gazette (no CAPTCHA / B-Form needed). Result pages
+# are a 3-column "ROLL NO NAME RESULT" table. Institution headers use codes
+# starting 1xx/3xx; student rolls start 5xx/6xx. RESULT is either total marks
+# ("500001 HANIA AROOJ 833") or a compartment/failure list ending in
+# "TILL 2ND A/2028" ("500002 SABA PHYII CHM MATI TILL 2ND A/2028").
+SGD_START = re.compile(r"^(\d{6})\s+(.*)$")
+SGD_PASS = re.compile(r"^(.*?)\s+(\d{3,4})$")
+SGD_SUBJ = (r"UR|ENG|ISL|HQURAN|PS|MATHS?|MAT|PHY|CHM|BIO|CSC|CIV|ECO|EDU|ARB|"
+            r"PER|PST|PKS|EGL|G\.?MATHS")
+SGD_STATUS = re.compile(
+    r"\b(?:" + SGD_SUBJ + r")[I]{0,2}\b|\b(?:TILL|FAIL|ABSENT|RWH|RCD|"
+    r"CANCELLED|DISQUALIFIED|WITHHELD|DEFECTIVE|Fee)\b"
+)
+SGD_WATERMARK = re.compile(r"^[moc063elatew\.]$")   # vertical "moc.063elatew" watermark
+SGD_ROLLS = re.compile(r"(?<!\d)(\d{5}[lI]\d|\d{6})(?!\d)")
+SGD_GLUED_SUBJ = re.compile(r"(?<=\d)(?=(?:" + SGD_SUBJ + r")[I]{0,2}\b)")
+
+
+def _sgd_entries(line: str) -> list[str]:
+    """Split glued rows and strip the vertical watermark from a merged line."""
+    rolls = list(SGD_ROLLS.finditer(line))
+    parts = []
+    for i, m in enumerate(rolls):
+        end = rolls[i + 1].start() if i + 1 < len(rolls) else len(line)
+        roll_txt = m.group(1).replace("l", "1").replace("I", "1")  # OCR'd digit
+        seg = roll_txt + line[m.end():end]
+        seg = re.sub(r"(?:^|\s)[a-z.]+(?=\d{3,4}\b)", " ", seg)  # "w1160" -> "1160"
+        seg = SGD_GLUED_SUBJ.sub(" ", seg)                       # "0BIOII" -> "0 BIOII"
+        seg = re.sub(r"\s+[mocwtaz.]+$", "", seg)                # trailing watermark
+        seg = re.sub(r"\s+", " ", seg).strip()
+        if seg:
+            parts.append(seg)
+    return parts
+
+
+def _sgd_grade(marks: int, total: int = 1200) -> str:
+    pct = (marks / total) * 100
+    if pct >= 80:
+        return "A+"
+    if pct >= 70:
+        return "A"
+    if pct >= 60:
+        return "B"
+    if pct >= 50:
+        return "C"
+    if pct >= 40:
+        return "D"
+    if pct >= 33:
+        return "E"
+    return "F"
+
+
+def parse_sgd(pdf_path: Path) -> Iterator[StudentResult]:
+    institution = ""
+    with pdfplumber.open(pdf_path) as pdf:
+        pages = pdf.pages if PAGE_RANGE is None else pdf.pages[PAGE_RANGE[0]:PAGE_RANGE[1] + 1]
+        for p in pages:
+            preview = p.extract_text() or ""
+            if "ROLL NO NAME RESULT" not in preview:
+                p.flush_cache()
+                continue
+            words = p.extract_words()
+            headers = sorted({round(w["x0"]) for w in words if w["text"].upper() == "ROLL"})
+            if len(headers) < 3:
+                p.flush_cache()
+                continue
+            top = max(w["bottom"] for w in words if w["text"].upper() == "ROLL")
+            w, h = p.width, p.height
+            bounds = [0] + [headers[i] - 3 for i in (1, 2)] + [w]
+            for col in range(3):
+                txt = p.crop((bounds[col], top, bounds[col + 1], h)).extract_text(
+                    x_tolerance=1.2
+                ) or ""
+                merged: list[str] = []
+                for line in txt.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    if SGD_START.match(line):
+                        merged.append(line)
+                    elif merged and not SGD_WATERMARK.match(line):
+                        merged[-1] += " " + line
+                for item in merged:
+                    for entry in _sgd_entries(item):
+                        m = SGD_START.match(entry)
+                        if not m:
+                            continue
+                        roll, rest = m.group(1), m.group(2).strip()
+                        if roll[0] in "13":        # institution header, not a student
+                            institution = rest
+                            continue
+                        sm = SGD_STATUS.search(rest)
+                        mp = SGD_PASS.match(rest)
+                        if mp and not sm and int(mp.group(2)) <= 1200:
+                            marks = int(mp.group(2))
+                            yield StudentResult("SGD", YEAR, EXAM, roll,
+                                                name=mp.group(1).strip(),
+                                                institution=institution,
+                                                total_marks=1200, obtained_marks=marks,
+                                                grade=_sgd_grade(marks), status="PASS")
+                            continue
+                        if not sm and (mw := re.match(r"^(.*?)\s+[036](\d{3,4})$", rest)) \
+                                and int(mw.group(2)) <= 1200:
+                            marks = int(mw.group(2))
+                            yield StudentResult("SGD", YEAR, EXAM, roll,
+                                                name=mw.group(1).strip(),
+                                                institution=institution,
+                                                total_marks=1200, obtained_marks=marks,
+                                                grade=_sgd_grade(marks), status="PASS")
+                            continue
+                        if sm:
+                            name = rest[:sm.start()].strip()
+                            status = rest[sm.start():].strip()
+                        else:
+                            name, status = rest, "UNKNOWN"
+                        name = re.sub(r"\s+\d{1,4}$", "", name)   # stray mark/watermark
+                        yield StudentResult("SGD", YEAR, EXAM, roll, name=name,
+                                            institution=institution, total_marks=1200,
+                                            status=status)
+            p.flush_cache()
+
+
 PARSERS = {
     "RWP": parse_rwp, "HYD": parse_hyd, "GRW": parse_grw, "SKR": parse_skr,
-    "LHR": parse_lhr, "BNU": parse_bnu, "LRK": parse_lrk, "MTN": parse_mtn
+    "LHR": parse_lhr, "BNU": parse_bnu, "LRK": parse_lrk, "MTN": parse_mtn,
+    "SGD": parse_sgd,
 }

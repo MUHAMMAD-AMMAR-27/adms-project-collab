@@ -97,10 +97,11 @@ class TestMultan(unittest.TestCase):
         self.assertIn("ENG-B", r40.status)
 
     def test_router_mtn_target(self):
-        """Verify regional router routes MTN to multan_matric_results.accdb."""
+        """Verify regional router routes MTN to data/output/csv/multan.csv."""
         from bise.storage.router import make_store
         store = make_store("Punjab", "MTN")
-        self.assertEqual(store.path.name, "multan_matric_results.accdb")
+        self.assertEqual(store.path.name, "multan.csv")
+        self.assertEqual(store.path.parent.name, "csv")
         store.close()
 
     def test_access_storage_mtn(self):

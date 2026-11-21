@@ -13,12 +13,26 @@ REGION_STORAGE = {
 }
 
 BOARD_ACCESS_DB = {
-    "MTN": "multan_matric_results.accdb",
     "BWP": "bahawalpur_matric_results.accdb",
+}
+
+# Boards whose output overrides the regional default.
+BOARD_CSV_FILE = {
+    "MTN": "multan.csv",
+    "SGD": "sargodha.csv",
+}
+
+# Human-readable storage kind used in progress messages.
+BOARD_STORAGE = {
+    "MTN": "csv",
+    "SGD": "csv",
 }
 
 
 def make_store(region: str, board_code: str | None = None):
+    if board_code in BOARD_CSV_FILE:
+        from bise.storage.csv_store import CsvStore
+        return CsvStore(OUT / "csv", filename=BOARD_CSV_FILE[board_code])
     kind = REGION_STORAGE[region]
     if kind == "access":
         from bise.storage.access_store import AccessStore

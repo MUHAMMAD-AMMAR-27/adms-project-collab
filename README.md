@@ -47,6 +47,10 @@ rate-limits repeated audio solves per IP. To avoid being blocked:
 * progress is checkpointed, so short sessions with breaks are cheap
 * there is no public MTN results API; the gazette is the only bulk source
 
+If you are using **OpenCode**, read `opencode.md` (loaded automatically via
+`AGENTS.md`) before continuing the MTN run — it has the exact slow-start command,
+ban-response rules, and data-sharing steps for a collaborator on a clean IP.
+
 ### Sargodha (SGD)
 The online portal asks for each student's B-Form number, but the board publishes a
 **public 2026 SSC gazette PDF** — the same data with no CAPTCHA or personal ID. It is a

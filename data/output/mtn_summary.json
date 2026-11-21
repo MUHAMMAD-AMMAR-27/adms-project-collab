@@ -1,0 +1,23 @@
+{
+  "board": "MTN",
+  "exam": "SSC Annual 2026",
+  "timestamp": "2026-11-20T16:38:10.408402",
+  "total_processed": 5000,
+  "elapsed_seconds": 6.93,
+  "processing_speed_rps": 721.1,
+  "storage_path": "/home/ammar/PhpstormProjects/adms project/data/output/csv/multan.csv",
+  "status_distribution": {
+    "PASS": 3659,
+    "ABSENT": 52,
+    "FAIL/COMPARTMENT": 1288,
+    "OTHER": 1
+  },
+  "grade_distribution": {
+    "A": 735,
+    "C": 922,
+    "B": 950,
+    "A+": 818,
+    "F": 2,
+    "D": 232
+  }
+}

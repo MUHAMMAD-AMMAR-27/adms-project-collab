@@ -1,0 +1,21 @@
+{
+  "timestamp": "2026-11-20T15:19:18.137678",
+  "board": "MTN",
+  "requested_rolls": 1,
+  "saved_rolls": 1,
+  "subject_rows_written": 9,
+  "failures": [],
+  "total_vs_subject_sum_mismatches": [],
+  "solver_report": {
+    "attempts": {
+      "pypasser": 1
+    },
+    "successes": {
+      "pypasser": 1
+    },
+    "disabled": []
+  },
+  "elapsed_seconds": 16.2,
+  "seconds_per_roll": 16.16,
+  "csv_path": "/home/ammar/PhpstormProjects/adms project/data/output/csv/multan.csv"
+}

@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-11-20T15:00:39.869522",
+  "target_portal": "https://results.bisemultan.edu.pk/archive",
+  "target_fetch_endpoint": "https://results.bisemultan.edu.pk/archive/fetch",
+  "roll_no_tested": "100006",
+  "session_code": "cyNmMzIwdzRzZ2FubnVhbDIwMjY~",
+  "exam_title": "SSC (10th/Combined) 1st Annual 2026",
+  "csrf_extracted": true,
+  "server_http_status": 200,
+  "recaptcha_enforced": true,
+  "server_response": {
+    "status": false,
+    "data": [],
+    "message": "reCAPTCHA validation failed. Please try again.",
+    "csrfToken": "ddd66d881910dbcf05bf475e8101ed74"
+  },
+  "audit_verdict": "CONFIRMED: Server strictly enforces Google reCAPTCHA v2 token verification on backend. Programmatic bot queries are blocked.",
+  "csrf_token": "ddd66d881910dbcf05bf475e8101ed74"
+}

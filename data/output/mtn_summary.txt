@@ -1,0 +1,23 @@
+============================================================
+BISE MULTAN (MTN) 2026 MATRIC CRAWLER SUMMARY REPORT
+============================================================
+Run Timestamp       : 2026-11-20T16:38:10.408402
+Total Processed     : 5,000 records
+Elapsed Time        : 6.93 s
+Processing Speed    : 721.1 records/sec
+CSV Target          : /home/ammar/PhpstormProjects/adms project/data/output/csv/multan.csv
+------------------------------------------------------------
+EXAM STATUS BREAKDOWN:
+  - PASS              :   3659 ( 73.2%)
+  - ABSENT            :     52 (  1.0%)
+  - FAIL/COMPARTMENT  :   1288 ( 25.8%)
+  - OTHER             :      1 (  0.0%)
+------------------------------------------------------------
+GRADE BREAKDOWN (Passing Students):
+  - Grade A         :    735 ( 20.1%)
+  - Grade A+        :    818 ( 22.4%)
+  - Grade B         :    950 ( 26.0%)
+  - Grade C         :    922 ( 25.2%)
+  - Grade D         :    232 (  6.3%)
+  - Grade F         :      2 (  0.1%)
+============================================================

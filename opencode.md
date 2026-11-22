@@ -103,12 +103,13 @@ catching the error and continuing.
 After a successful run, commit the updated data so the team keeps the progress:
 
 ```bash
-git add data/output/csv/multan.csv data/state/MTN_detail.json
+git add -f data/output/csv/multan.csv data/state/MTN_detail.json
 git commit -m "Update Multan results"
 git push origin main
 ```
 
-Those files are now tracked, so normal `git add` works.
+Those files are tracked, but their parent directories are still listed in
+`.gitignore`, so **use `git add -f`** (a plain `git add` will refuse).
 
 ## Sargodha (SGD)
 

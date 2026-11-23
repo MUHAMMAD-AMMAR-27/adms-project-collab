@@ -1,23 +1,24 @@
 {
   "board": "MTN",
   "exam": "SSC Annual 2026",
-  "timestamp": "2026-11-20T16:38:10.408402",
-  "total_processed": 5000,
-  "elapsed_seconds": 6.93,
-  "processing_speed_rps": 721.1,
+  "timestamp": "2026-11-23T22:55:34.557962",
+  "total_processed": 134186,
+  "elapsed_seconds": 819.27,
+  "processing_speed_rps": 163.8,
   "storage_path": "/home/ammar/PhpstormProjects/adms project/data/output/csv/multan.csv",
   "status_distribution": {
-    "PASS": 3659,
-    "ABSENT": 52,
-    "FAIL/COMPARTMENT": 1288,
-    "OTHER": 1
+    "PASS": 96414,
+    "ABSENT": 1165,
+    "FAIL/COMPARTMENT": 36146,
+    "OTHER": 461
   },
   "grade_distribution": {
-    "A": 735,
-    "C": 922,
-    "B": 950,
-    "A+": 818,
-    "F": 2,
-    "D": 232
+    "A": 18867,
+    "C": 25098,
+    "B": 25155,
+    "A+": 19608,
+    "F": 6,
+    "D": 7624,
+    "E": 56
   }
 }
